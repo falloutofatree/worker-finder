@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Small Engine Repair Near Me</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --card: #1a1d24;
+    --card-hover: #232732;
+    --text: #e8eaed;
+    --muted: #9aa0a6;
+    --accent: #4ade80;
+    --accent-dark: #16a34a;
+    --border: #2a2e38;
+    --danger: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+    padding: 16px;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; font-size: 0.95rem; }
+  .controls {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+    align-items: center;
+  }
+  button {
+    background: var(--accent);
+    color: #0a1f12;
+    border: none;
+    padding: 12px 18px;
+    font-size: 1rem;
+    font-weight: 600;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  button:hover { background: var(--accent-dark); color: #fff; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  select, input {
+    background: var(--card);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 1rem;
+  }
+  label { color: var(--muted); font-size: 0.9rem; }
+  #status {
+    padding: 12px 14px;
+    border-radius: 8px;
+    background: var(--card);
+    margin-bottom: 16px;
+    font-size: 0.95rem;
+  }
+  #status.error { background: #2d1518; color: #fca5a5; }
+  #status.hidden { display: none; }
+  .result {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    align-items: flex-start;
+  }
+  .result:hover { background: var(--card-hover); }
+  .info { flex: 1; min-width: 0; }
+  .name { font-weight: 600; font-size: 1.05rem; margin-bottom: 4px; word-wrap: break-word; }
+  .meta { color: var(--muted); font-size: 0.88rem; word-wrap: break-word; }
+  .meta .dist { color: var(--accent); font-weight: 500; }
+  .actions { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+  .call-btn {
+    background: var(--accent);
+    color: #0a1f12;
+    text-decoration: none;
+    padding: 10px 14px;
+    border-radius: 8px;
+    font-weight: 600;
+    text-align: center;
+    white-space: nowrap;
+    font-size: 0.95rem;
+  }
+  .call-btn:hover { background: var(--accent-dark); color: #fff; }
+  .map-link {
+    color: var(--muted);
+    font-size: 0.85rem;
+    text-decoration: none;
+    text-align: center;
+    padding: 6px;
+  }
+  .map-link:hover { color: var(--text); }
+  .empty {
+    text-align: center;
+    padding: 32px 16px;
+    color: var(--muted);
+  }
+  .footer {
+    margin-top: 32px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+  .footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Small Engine Repair Near Me</h1>
+  <p class="sub">Find local shops with phone numbers — tap to call.</p>
+
+  <div class="controls">
+    <button id="findBtn">Find shops near me</button>
+    <label for="radius">Radius:</label>
+    <select id="radius">
+      <option value="5000">5 km</option>
+      <option value="10000">10 km</option>
+      <option value="25000" selected>25 km</option>
+      <option value="50000">50 km</option>
+      <option value="100000">100 km</option>
+    </select>
+  </div>
+
+  <div id="status" class="hidden"></div>
+  <div id="results"></div>
+
+  <div class="footer">
+    Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors via the Overpass API.
+  </div>
+</div>
+
+<script>
+const findBtn = document.getElementById('findBtn');
+const radiusSel = document.getElementById('radius');
+const statusEl = document.getElementById('status');
+const resultsEl = document.getElementById('results');
+
+function setStatus(msg, isError = false) {
+  statusEl.textContent = msg;
+  statusEl.classList.remove('hidden');
+  statusEl.classList.toggle('error', isError);
+}
+function clearStatus() { statusEl.classList.add('hidden'); }
+
+function haversineKm(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const toRad = d => d * Math.PI / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 +
+            Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+function getLocation() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) {
+      reject(new Error('Geolocation is not supported by your browser.'));
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      pos => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
+      err => {
+        const msgs = {
+          1: 'Location permission denied. Please allow location access and try again.',
+          2: 'Location unavailable. Try again or check your device settings.',
+          3: 'Location request timed out. Try again.',
+        };
+        reject(new Error(msgs[err.code] || 'Could not get your location.'));
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
+    );
+  });
+}
+
+function buildQuery(lat, lon, radius) {
+  const around = `(around:${radius},${lat},${lon})`;
+  // Match shops/craft/services likely to do small engine repair:
+  //   - shop=outdoor_power_equipment (mowers, chainsaws, trimmers)
+  //   - craft=agricultural_engines / small_engine_repair
+  //   - shop=lawn_mower / repair=lawn_mower
+  //   - service=lawn_mower_repair / small_engine_repair on a generic shop
+  return `
+[out:json][timeout:25];
+(
+  nwr["shop"="outdoor_power_equipment"]${around};
+  nwr["shop"="lawn_mower"]${around};
+  nwr["craft"="small_engine_repair"]${around};
+  nwr["craft"="agricultural_engines"]${around};
+  nwr["repair"="lawn_mower"]${around};
+  nwr["repair"="small_engine"]${around};
+  nwr["service"~"small_engine|lawn_mower",i]${around};
+  nwr["shop"="hardware"]["repair"~"yes|lawn_mower|small_engine",i]${around};
+  nwr["name"~"small engine|mower repair|engine repair",i]${around};
+);
+out center tags;
+`.trim();
+}
+
+async function fetchShops(lat, lon, radius) {
+  const endpoints = [
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.kumi.systems/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter',
+  ];
+  const query = buildQuery(lat, lon, radius);
+  let lastErr;
+  for (const url of endpoints) {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'data=' + encodeURIComponent(query),
+      });
+      if (!res.ok) throw new Error(`Server returned ${res.status}`);
+      return await res.json();
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('All Overpass endpoints failed.');
+}
+
+function normalizePhone(raw) {
+  if (!raw) return null;
+  return raw.split(/[;,]/)[0].trim();
+}
+
+function formatAddress(t) {
+  const parts = [
+    [t['addr:housenumber'], t['addr:street']].filter(Boolean).join(' '),
+    t['addr:city'] || t['addr:town'] || t['addr:village'],
+    t['addr:state'],
+    t['addr:postcode'],
+  ].filter(Boolean);
+  return parts.join(', ');
+}
+
+function shopToCard(el, userLat, userLon) {
+  const t = el.tags || {};
+  const lat = el.lat ?? el.center?.lat;
+  const lon = el.lon ?? el.center?.lon;
+  const phone = normalizePhone(t.phone || t['contact:phone'] || t['contact:mobile'] || t.mobile);
+  if (!phone) return null;
+
+  const name = t.name || t.brand || 'Unnamed shop';
+  const address = formatAddress(t);
+  const distKm = (lat && lon) ? haversineKm(userLat, userLon, lat, lon) : null;
+  const distLabel = distKm == null ? '' :
+    (distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm.toFixed(1)} km`);
+
+  return { name, phone, address, distKm, distLabel, lat, lon, tags: t };
+}
+
+function render(shops) {
+  resultsEl.innerHTML = '';
+  if (!shops.length) {
+    resultsEl.innerHTML = `
+      <div class="empty">
+        <p>No shops with phone numbers found in this area.</p>
+        <p>Try increasing the search radius.</p>
+      </div>`;
+    return;
+  }
+  for (const s of shops) {
+    const card = document.createElement('div');
+    card.className = 'result';
+    const telHref = 'tel:' + s.phone.replace(/[^\d+]/g, '');
+    const mapHref = (s.lat && s.lon)
+      ? `https://www.openstreetmap.org/?mlat=${s.lat}&mlon=${s.lon}#map=18/${s.lat}/${s.lon}`
+      : `https://www.openstreetmap.org/search?query=${encodeURIComponent(s.name + ' ' + s.address)}`;
+    card.innerHTML = `
+      <div class="info">
+        <div class="name"></div>
+        <div class="meta">
+          ${s.distLabel ? `<span class="dist">${s.distLabel} away</span> · ` : ''}
+          <span class="addr"></span>
+        </div>
+        <div class="meta phone-line"></div>
+      </div>
+      <div class="actions">
+        <a class="call-btn" href="${telHref}">Call</a>
+        <a class="map-link" href="${mapHref}" target="_blank" rel="noopener">View map</a>
+      </div>
+    `;
+    card.querySelector('.name').textContent = s.name;
+    card.querySelector('.addr').textContent = s.address || 'Address not listed';
+    card.querySelector('.phone-line').textContent = s.phone;
+    resultsEl.appendChild(card);
+  }
+}
+
+async function run() {
+  findBtn.disabled = true;
+  resultsEl.innerHTML = '';
+  try {
+    setStatus('Getting your location…');
+    const { lat, lon } = await getLocation();
+    setStatus('Searching nearby shops…');
+    const data = await fetchShops(lat, lon, parseInt(radiusSel.value, 10));
+    const shops = (data.elements || [])
+      .map(el => shopToCard(el, lat, lon))
+      .filter(Boolean)
+      .sort((a, b) => (a.distKm ?? Infinity) - (b.distKm ?? Infinity));
+    clearStatus();
+    if (!shops.length) {
+      setStatus('No shops with listed phone numbers found. Try a larger radius.');
+    }
+    render(shops);
+  } catch (err) {
+    setStatus(err.message || String(err), true);
+  } finally {
+    findBtn.disabled = false;
+  }
+}
+
+findBtn.addEventListener('click', run);
+</script>
+</body>
+</html>
